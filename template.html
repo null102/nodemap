@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>nodemap</title>
+  <!--STYLE:START--><link rel="stylesheet" href="style.css"><!--STYLE:END-->
+</head>
+<body>
+
+<header>
+  <nav>
+    <a class="home-button" href="/">▣ <span>nodemap</span></a>
+    <span class="top-nav">
+      <span class="meta" id="meta-stats">—</span>
+    </span>
+  </nav>
+  <h1>personal spatial graph</h1>
+</header>
+
+<div class="layout">
+  <nav id="side-bar">
+    <input type="search" id="filter" placeholder="filter places…" autocomplete="off">
+    <div id="groups"></div>
+  </nav>
+
+  <article>
+    <svg id="canvas"></svg>
+    <div id="legend">
+      <div class="row"><span class="swatch home"></span>home</div>
+      <div class="row"><span class="swatch work"></span>work</div>
+      <div class="row"><span class="swatch searched"></span>searched</div>
+      <div class="row"><span class="swatch unknown"></span>unknown</div>
+    </div>
+    <div id="info"></div>
+  </article>
+</div>
+
+<footer>
+  <span>node = place · edge = time-adjacent visit · size = visit count</span>
+  <span>scroll: zoom · drag: pan / move node · click sidebar: focus</span>
+</footer>
+
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<!--DATA:START--><script id="graph-data" type="application/json">null</script><!--DATA:END-->
+<script>
+function loadGraph() {
+  const el = document.getElementById('graph-data');
+  if (el) {
+    try {
+      const d = JSON.parse(el.textContent);
+      if (d && d.nodes) return Promise.resolve(d);
+    } catch (_) { /* fall through to fetch */ }
+  }
+  return fetch('graph.json').then(r => r.json());
+}
+
+const TIERS = [
+  { name: 'anchors',    test: v => v >= 30 },
+  { name: 'frequent',   test: v => v >= 10 && v < 30 },
+  { name: 'regular',    test: v => v >= 4  && v < 10 },
+  { name: 'occasional', test: v => v >= 2  && v < 4  },
+  { name: 'once',       test: v => v === 1 },
+];
+
+const LABEL_MIN_VISITS = 4; // labels shown by default for anchors+regular
+
+let graph, nodeById, simulation, gNodes, gLinks, gLabels, svg, zoomG, transformK = 1;
+let activeId = null;
+
+loadGraph().then(g => {
+  graph = g;
+  nodeById = new Map(g.nodes.map(n => [n.id, n]));
+  document.getElementById('meta-stats').innerHTML =
+    `<b>${g.nodes.length}</b> places · <b>${g.edges.length}</b> edges · ` +
+    `<b>${g.meta.n_visits}</b> visits · ${g.meta.start.slice(0,10)} → ${g.meta.end.slice(0,10)}`;
+  buildSidebar();
+  buildGraph();
+});
+
+function nodeLabel(n) {
+  if (n.name && n.name !== '?') return n.name;
+  return `${n.lat.toFixed(4)}, ${n.lng.toFixed(4)}`;
+}
+
+function buildSidebar() {
+  const groupsEl = document.getElementById('groups');
+  const sorted = [...graph.nodes].sort((a, b) => b.visits - a.visits);
+
+  for (const tier of TIERS) {
+    const items = sorted.filter(n => tier.test(n.visits));
+    if (!items.length) continue;
+    const div = document.createElement('div');
+    div.className = 'group';
+    div.dataset.tier = tier.name;
+    div.innerHTML = `<h3>${tier.name} <span style="color:#999;font-weight:normal">(${items.length})</span></h3>`;
+    const ul = document.createElement('ul');
+    for (const n of items) {
+      const li = document.createElement('li');
+      li.dataset.id = n.id;
+      li.innerHTML = `<span class="name">${escapeHtml(nodeLabel(n))}</span><span class="count">${n.visits}</span>`;
+      li.addEventListener('click', () => focusNode(n.id));
+      ul.appendChild(li);
+    }
+    div.appendChild(ul);
+    groupsEl.appendChild(div);
+  }
+
+  document.getElementById('filter').addEventListener('input', e => {
+    const q = e.target.value.toLowerCase().trim();
+    for (const li of document.querySelectorAll('#side-bar li')) {
+      const txt = li.querySelector('.name').textContent.toLowerCase();
+      li.style.display = (!q || txt.includes(q)) ? '' : 'none';
+    }
+    for (const g of document.querySelectorAll('#side-bar .group')) {
+      const anyVisible = [...g.querySelectorAll('li')].some(li => li.style.display !== 'none');
+      g.style.display = anyVisible ? '' : 'none';
+    }
+  });
+}
+
+function buildGraph() {
+  svg = d3.select('#canvas');
+  const rect = svg.node().getBoundingClientRect();
+  const W = rect.width, H = rect.height;
+  svg.attr('viewBox', `0 0 ${W} ${H}`);
+
+  zoomG = svg.append('g');
+
+  const zoom = d3.zoom().scaleExtent([0.2, 8]).on('zoom', e => {
+    zoomG.attr('transform', e.transform);
+    transformK = e.transform.k;
+    updateLabelVisibility();
+  });
+  svg.call(zoom);
+
+  const rScale = d3.scaleSqrt()
+    .domain([1, d3.max(graph.nodes, d => d.visits)])
+    .range([3, 24]);
+  const wScale = d3.scaleLinear()
+    .domain([1, d3.max(graph.edges, e => e.weight)])
+    .range([0.4, 3]);
+
+  simulation = d3.forceSimulation(graph.nodes)
+    .force('link', d3.forceLink(graph.edges).id(d => d.id)
+      .distance(d => 50 + 80 / Math.sqrt(d.weight))
+      .strength(d => Math.min(1, 0.05 + d.weight * 0.03)))
+    .force('charge', d3.forceManyBody().strength(d => -80 - rScale(d.visits) * 12))
+    .force('center', d3.forceCenter(W / 2, H / 2))
+    .force('collide', d3.forceCollide().radius(d => rScale(d.visits) + 4));
+
+  gLinks = zoomG.append('g').attr('class', 'edges')
+    .selectAll('line').data(graph.edges).join('line')
+    .attr('class', 'edge')
+    .attr('stroke-width', d => wScale(d.weight));
+
+  const nodeG = zoomG.append('g').attr('class', 'nodes')
+    .selectAll('g').data(graph.nodes).join('g')
+    .attr('class', d => `node t-${d.semantic_type}`)
+    .attr('data-id', d => d.id)
+    .call(drag(simulation))
+    .on('mouseover', (e, d) => { hoverNode(d.id); showInfo(d); })
+    .on('mouseout', () => { if (!activeId) clearHover(); })
+    .on('click', (e, d) => focusNode(d.id));
+
+  nodeG.append('circle').attr('r', d => rScale(d.visits));
+  gNodes = nodeG;
+
+  gLabels = zoomG.append('g').attr('class', 'labels')
+    .selectAll('text').data(graph.nodes).join('text')
+    .attr('class', d => 'label ' + (d.visits >= LABEL_MIN_VISITS ? '' : 'hidden'))
+    .attr('text-anchor', 'middle')
+    .attr('dy', d => -(rScale(d.visits) + 4))
+    .text(d => nodeLabel(d));
+
+  simulation.on('tick', () => {
+    gLinks
+      .attr('x1', d => d.source.x).attr('y1', d => d.source.y)
+      .attr('x2', d => d.target.x).attr('y2', d => d.target.y);
+    gNodes.attr('transform', d => `translate(${d.x},${d.y})`);
+    gLabels.attr('x', d => d.x).attr('y', d => d.y);
+  });
+}
+
+function drag(sim) {
+  return d3.drag()
+    .on('start', (e, d) => { if (!e.active) sim.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; })
+    .on('drag', (e, d) => { d.fx = e.x; d.fy = e.y; })
+    .on('end', (e, d) => { if (!e.active) sim.alphaTarget(0); d.fx = null; d.fy = null; });
+}
+
+function updateLabelVisibility() {
+  // when zoomed in, show all labels; out, only anchors
+  const threshold = transformK >= 1.5 ? 1 : LABEL_MIN_VISITS;
+  gLabels.classed('hidden', d => d.visits < threshold && !(activeId && (d.id === activeId)));
+}
+
+function hoverNode(id) {
+  const neighbors = new Set([id]);
+  for (const e of graph.edges) {
+    if (e.source.id === id) neighbors.add(e.target.id);
+    if (e.target.id === id) neighbors.add(e.source.id);
+  }
+  gNodes.classed('active', d => d.id === id);
+  gLabels.classed('active', d => d.id === id)
+         .classed('hidden', d => !(neighbors.has(d.id) || d.visits >= LABEL_MIN_VISITS));
+  gLinks.classed('hi', e => e.source.id === id || e.target.id === id);
+}
+
+function clearHover() {
+  gNodes.classed('active', false);
+  gLabels.classed('active', false);
+  gLinks.classed('hi', false);
+  updateLabelVisibility();
+  document.getElementById('info').classList.remove('show');
+}
+
+function focusNode(id) {
+  activeId = (activeId === id) ? null : id;
+  for (const li of document.querySelectorAll('#side-bar li')) {
+    li.classList.toggle('active', li.dataset.id === activeId);
+  }
+  if (!activeId) { clearHover(); return; }
+  const n = nodeById.get(activeId);
+  hoverNode(activeId);
+  showInfo(n);
+  // pan to it
+  const rect = svg.node().getBoundingClientRect();
+  const k = Math.max(transformK, 1.5);
+  const tx = rect.width / 2 - n.x * k;
+  const ty = rect.height / 2 - n.y * k;
+  svg.transition().duration(500).call(
+    d3.zoom().on('zoom', e => { zoomG.attr('transform', e.transform); transformK = e.transform.k; updateLabelVisibility(); }).transform,
+    d3.zoomIdentity.translate(tx, ty).scale(k)
+  );
+  // ensure sidebar item is scrolled into view
+  const li = document.querySelector(`#side-bar li[data-id="${CSS.escape(activeId)}"]`);
+  if (li) li.scrollIntoView({ block: 'nearest' });
+}
+
+function showInfo(n) {
+  const incident = graph.edges.filter(e => e.source.id === n.id || e.target.id === n.id);
+  const modes = {};
+  for (const e of incident) for (const [m, c] of Object.entries(e.modes || {})) modes[m] = (modes[m] || 0) + c;
+  const modeStr = Object.entries(modes).sort((a, b) => b[1] - a[1])
+    .map(([m, c]) => `${m.toLowerCase().replace(/_/g, ' ')}: ${c}`).join(' · ');
+  const info = document.getElementById('info');
+  info.innerHTML = `
+    <div class="ttl">${escapeHtml(nodeLabel(n))}</div>
+    ${n.display_name ? `<div class="addr">${escapeHtml(n.display_name)}</div>` : ''}
+    <div class="stat">
+      <span>visits: <b>${n.visits}</b></span>
+      <span>type: ${n.semantic_type.toLowerCase().replace('inferred_','')}</span>
+      <span>edges: ${incident.length}</span>
+    </div>
+    ${modeStr ? `<div class="modes">${modeStr}</div>` : ''}
+    <a class="gm" href="https://www.google.com/maps/search/?api=1&query=${n.lat},${n.lng}" target="_blank">open in google maps ↗</a>
+  `;
+  info.classList.add('show');
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+</script>
+</body>
+</html>

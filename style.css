@@ -1,0 +1,223 @@
+/* nodemap — plssg-derived monochrome skeleton */
+:root {
+  --color-text:        #000;
+  --color-bg:          #fff;
+  --color-border:      #000;
+  --color-hover-bg:    #eee;
+  --color-edge:        #bbb;
+  --color-edge-hi:     #000;
+  --font-family-body:  Helvetica, Verdana, Arial, 'Liberation Sans', FreeSans, sans-serif;
+  --font-family-mono:  Menlo, Consolas, 'Liberation Mono', monospace;
+  --font-body:    84%;
+  --font-nav:     1.5em;
+  --font-banner:  1.9em;
+  --font-sidebar: 100%;
+  --sidebar-width: 18em;
+}
+html, body { margin: 0; padding: 0; height: 100%; }
+body {
+  color: var(--color-text);
+  background: var(--color-bg);
+  font-family: var(--font-family-body);
+  font-size: var(--font-body);
+}
+a { text-decoration: none; color: var(--color-text); }
+a:hover { text-decoration: underline; }
+
+/* Header */
+header { padding: 0; margin: 0; }
+header nav {
+  font-size: var(--font-nav);
+  min-height: 1.6em;
+  padding: 0.25ex 0.4em;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--color-border);
+}
+header nav a { padding: 0 0.5ex; }
+header nav a:hover { background: var(--color-hover-bg); text-decoration: none; }
+.home-button { font-weight: bold; display: inline-flex; align-items: center; gap: 0.4em; }
+.top-nav .meta { color: #555; font-size: 0.65em; padding: 0 0.4em; }
+.top-nav .meta b { color: #000; font-weight: 600; }
+
+header h1 {
+  font-size: var(--font-banner);
+  font-weight: normal;
+  margin: 0;
+  padding: 0.25ex 0 0.25ex 4mm;
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* Layout: sidebar + article */
+.layout {
+  display: flex;
+  height: calc(100vh - 4.2em); /* header takes ~4.2em */
+}
+
+#side-bar {
+  width: var(--sidebar-width);
+  border-right: 1px solid var(--color-border);
+  overflow-y: auto;
+  padding: 0 0 0.3em 0;
+}
+#side-bar h2 {
+  font-size: 0.95em;
+  margin: 0;
+  padding: 0.5em 2mm 0.3em 2mm;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg);
+  position: sticky; top: 0;
+  text-transform: lowercase;
+  letter-spacing: 0.04em;
+}
+#side-bar .group { border-bottom: 1px solid #ccc; }
+#side-bar .group h3 {
+  font-size: 0.85em;
+  font-weight: bold;
+  margin: 0;
+  padding: 0.6em 2mm 0.2em 2mm;
+  text-transform: lowercase;
+  color: #555;
+}
+#side-bar ul { list-style: none; margin: 0; padding: 0; }
+#side-bar li {
+  padding: 0.25em 1ex 0.25em 2mm;
+  border-left: 0.2em solid transparent;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5em;
+  font-size: var(--font-sidebar);
+}
+#side-bar li:hover,
+#side-bar li.active {
+  background: var(--color-hover-bg);
+  border-left: 0.2em solid var(--color-border);
+}
+#side-bar li .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#side-bar li .count {
+  color: #555;
+  font-family: var(--font-family-mono);
+  font-size: 0.9em;
+}
+#side-bar input[type=search] {
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  padding: 0.5em 2mm;
+  font: inherit;
+  outline: none;
+}
+
+/* Article = the graph canvas */
+article {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+svg { width: 100%; height: 100%; display: block; cursor: grab; }
+svg:active { cursor: grabbing; }
+
+.edge { stroke: var(--color-edge); fill: none; }
+.edge.hi { stroke: var(--color-edge-hi); }
+
+.node circle {
+  fill: var(--color-bg);
+  stroke: var(--color-border);
+  stroke-width: 1.5;
+}
+.node.t-INFERRED_HOME circle { fill: var(--color-text); }
+.node.t-INFERRED_WORK circle { fill: var(--color-text); stroke-dasharray: none; }
+.node.t-SEARCHED_ADDRESS circle { fill: var(--color-bg); stroke-dasharray: 2 2; }
+.node.t-UNKNOWN circle { fill: var(--color-bg); }
+.node.active circle, .node:hover circle {
+  stroke-width: 3;
+  fill: var(--color-text);
+}
+.node.t-INFERRED_HOME.active circle, .node.t-INFERRED_HOME:hover circle {
+  fill: var(--color-bg);
+}
+
+.label {
+  font-family: var(--font-family-body);
+  font-size: 11px;
+  fill: var(--color-text);
+  pointer-events: none;
+  paint-order: stroke;
+  stroke: var(--color-bg);
+  stroke-width: 3;
+}
+.label.hidden { display: none; }
+.label.active { font-weight: bold; }
+
+#info {
+  position: absolute;
+  right: 1em;
+  bottom: 1em;
+  max-width: 26em;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  padding: 0.6em 0.8em;
+  font-size: 0.95em;
+  line-height: 1.4;
+  display: none;
+}
+#info.show { display: block; }
+#info .ttl { font-weight: bold; margin-bottom: 0.2em; }
+#info .addr { color: #444; font-size: 0.9em; margin-bottom: 0.4em; }
+#info .stat { font-family: var(--font-family-mono); font-size: 0.85em; color: #333; }
+#info .stat span { display: inline-block; margin-right: 0.8em; }
+#info .modes { margin-top: 0.4em; color: #555; font-size: 0.85em; }
+#info a.gm {
+  display: inline-block;
+  margin-top: 0.4em;
+  padding: 0.1em 0.4em;
+  border: 1px solid var(--color-border);
+  font-size: 0.85em;
+}
+#info a.gm:hover { background: var(--color-hover-bg); text-decoration: none; }
+
+#legend {
+  position: absolute;
+  left: 1em;
+  bottom: 1em;
+  font-family: var(--font-family-mono);
+  font-size: 0.8em;
+  color: #444;
+  border: 1px solid var(--color-border);
+  padding: 0.4em 0.6em;
+  background: var(--color-bg);
+  line-height: 1.6;
+}
+#legend .row { display: flex; align-items: center; gap: 0.5em; }
+#legend .swatch {
+  display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+  border: 1.5px solid var(--color-border);
+}
+#legend .swatch.home, #legend .swatch.work { background: #000; }
+#legend .swatch.searched { background: #fff; border-style: dashed; }
+#legend .swatch.unknown { background: #fff; }
+
+footer {
+  border-top: 1px solid var(--color-border);
+  padding: 0.4em 0.8em;
+  font-size: 0.85em;
+  color: #555;
+  display: flex;
+  justify-content: space-between;
+}
+
+@media (max-width: 768px) {
+  :root { --font-banner: 1.4em; --sidebar-width: 12em; }
+  .layout { height: calc(100vh - 3.4em); }
+  #side-bar { width: 12em; }
+  #info { max-width: 80vw; }
+}
